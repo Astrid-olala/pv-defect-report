@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>太陽能板瑕疵檢測：AI CUP 2026 競賽公開演進報告</title>
+  <meta name="description" content="以淺顯易懂的方式整理 AI CUP 2026 太陽能板瑕疵檢測競賽中，30 次有紀錄上傳如何從 0.6377925 演進到 0.7945288。">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+
+  <nav class="site-nav" aria-label="主導覽列">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#home">太陽能板瑕疵檢測</a>
+      <div class="nav-links" role="list">
+        <a href="#home">首頁</a>
+        <a href="#scoring">題目與評分</a>
+        <a href="#method">我們的方法</a>
+        <a href="#evolution">演進歷程</a>
+        <a href="#dead-ends">失敗方向</a>
+        <a href="#lessons">學到的事</a>
+        <a href="#repro">可重現性與授權</a>
+        <a href="#glossary">名詞與文獻</a>
+      </div>
+      <button type="button" id="themeBtn" class="theme-btn" aria-label="切換淺色或深色模式">切換深淺色</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <!-- 1. 首頁 -->
+    <header class="band hero" id="home">
+      <div class="wrap">
+        <p class="eyebrow">AI CUP 2026 競賽公開紀實（截至 2026-12-04）</p>
+        <h1>幫無人機看懂太陽能板的「發燒」與「裂痕」</h1>
+        <p class="lede">
+          這場競賽要讓 AI（Artificial Intelligence，人工智慧）從空拍的彩色照片與紅外線熱影像中，自動找出損壞或異常發熱的太陽能板，並說出可能原因。我們整理了 30 次有紀錄的公開測試（Public）上傳，完整呈現每一次有效突破與失敗教訓。
+        </p>
+
+        <div class="kpi-grid" aria-label="核心成績摘要">
+          <div class="kpi-card">
+            <span class="kpi-label">總分（起點 → 最終提交 sub_a8w75）</span>
+            <strong class="kpi-value">0.6377925 → 0.7945288</strong>
+            <span class="kpi-sub">進步 +0.1567（30 次有紀錄上傳，11 次成為新基準）</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">熱點（hotspot）分數</span>
+            <strong class="kpi-value">0.20784 → 0.48300</strong>
+            <span class="kpi-sub">進步幅度最大，也是全場最困難的類別</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">破裂（crack）分數</span>
+            <strong class="kpi-value">0.50045 → 0.73655</strong>
+            <span class="kpi-sub">11/26 改用 1920 高解析度推論一次大幅提升後鎖定</span>
+          </div>
+        </div>
+
+        <section class="findings" aria-labelledby="findings-title">
+          <h2 id="findings-title">三個最重要的發現</h2>
+          <div class="card-grid cols-3">
+            <article class="card">
+              <h3>1. 保留官方定位框，自己重排「誰才是熱點」</h3>
+              <p>主辦單位提供的基礎模型（Baseline）其實很會「把太陽能板框出來」，正常板（panel）分數從頭到尾都穩定在 0.89–0.90。真正的突破不是重練偵測器，而是保留官方框的位置，改由我們自建的影像分類器與溫差特徵重新排序，選出前 K＝800 個偽彩模組標為熱點（hotspot）。</p>
+            </article>
+            <article class="card">
+              <h3>2. 高解析度與「少做標準化」帶來關鍵上分</h3>
+              <p>對彩色照片（EO）改用 1920 原解析度推論，讓破裂（crack）分數從 0.53681 跳升到 0.73655，是單次最大進步。後期針對熱點，改用模組內的絕對灰階差（abs）取代原本的同圖標準化（z），並將排序權重調整為 CNN:abs＝0.75:0.25，再把熱點推上最終最佳值 0.48300。</p>
+            </article>
+            <article class="card">
+              <h3>3. 文字滿分 1.0 是必須守住的防線</h3>
+              <p>佔總分 30% 的成因文字評分（F1_TEXT）有一條嚴格規則：只要任一成因類別完全沒有配對成功，文字分數就會直接歸零。我們確認必須完整保留灰階熱影像的官方 184 個熱點框與原成因句，才能穩定守住 F1_TEXT＝1.0。</p>
+            </article>
+          </div>
+        </section>
+      </div>
+    </header>
+
+    <!-- 2. 題目與評分 -->
+    <section class="band" id="scoring">
+      <div class="wrap">
+        <h2>題目與評分：AI 要看懂哪兩種圖？怎麼算分？</h2>
+        <p class="lede">
+          比賽中每個編號都會提供一組拍攝同一片太陽能板陣列的影像，AI 必須框出每一塊太陽能板、判斷它屬於哪種狀態，並為有瑕疵的板子附上一句中文成因說明（reason）。
+        </p>
+
+        <div class="card-grid cols-2">
+          <article class="card">
+            <h3>兩種影像：EO 與 IR</h3>
+            <ul>
+              <li><strong>EO（Electro-Optical，可見光彩色照片，1920×1080）</strong>：就是一般相機拍出來的彩色照片，用來辨識肉眼看得到的玻璃破裂（crack）與正常太陽能板。</li>
+              <li><strong>IR（Infrared，紅外線熱影像，640×512）</strong>：用來觀察太陽能板的溫度分布、找出異常發熱的熱點（hotspot）。</li>
+              <li><strong>關鍵難點</strong>：訓練資料的 IR 全是灰階圖，但測試資料裡混了 <strong>200 張偽彩圖</strong>（套了彩色調色盤的熱影像）與 <strong>496 張灰階圖</strong>，讓模型很難直接套用訓練經驗。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h3>三種標籤（每塊模組只標一種）</h3>
+            <ul>
+              <li><strong>panel（正常太陽能板）</strong>：沒有破裂也沒有異常發熱的模組。各版本分數約在 <strong>0.89–0.90</strong>。</li>
+              <li><strong>crack（破裂模組）</strong>：出現在 EO 彩色照片上。從起點 <strong>0.50045</strong> 提升到 <strong>0.73655</strong>。</li>
+              <li><strong>hotspot（發熱熱點模組）</strong>：出現在 IR 熱影像上。從起點 <strong>0.20784</strong> 提升到 <strong>0.48300</strong>。</li>
+            </ul>
+          </article>
+        </div>
+
+        <article class="formula-box" aria-labelledby="formula-title">
+          <h3 id="formula-title">總分公式與最終提交檔（sub_a8w75）驗算</h3>
+          <p class="formula-eq">總分 ＝ 0.3 × F1_TEXT ＋ 0.7 ×（panel ＋ crack ＋ hotspot）÷ 3</p>
+          <p>
+            公式分為兩部分：<strong>30% 看成因文字（F1_TEXT）</strong>，<strong>70% 看三種框的位置與分類準確度</strong>（以 TIoU，Tightness-aware IoU 加權交並比計算 F1，衡量框得準不準、有沒有蓋到旁邊的板子）。
+          </p>
+          <div class="verify-box">
+            <p><strong>以最終提交檔 <code>sub_a8w75</code> 代入公式（數據取自本報告已確認紀錄）：</strong></p>
+            <ul>
+              <li><code>F1_TEXT</code> ＝ <strong>1.0</strong></li>
+              <li><code>panel</code> ＝ <strong>0.89985</strong>、<code>crack</code> ＝ <strong>0.73655</strong>、<code>hotspot</code> ＝ <strong>0.48300</strong></li>
+              <li>代入式：<code>0.3 × 1.0 ＋ 0.7 ×（0.89985 ＋ 0.73655 ＋ 0.48300）÷ 3</code></li>
+              <li>平台紀錄總分：<strong>0.7945288</strong>（各分項顯示至小數點後五位，代入結果與總分吻合）。</li>
+            </ul>
+          </div>
+          <p class="note">
+            補充：Public（公開測試榜）每天有上傳次數限制，只顯示部分測試集的分數；Private（最終成績）以 12/04 23:59 前最後一次有效提交為準。
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. 我們的方法 -->
+    <section class="band tint" id="method">
+      <div class="wrap">
+        <h2>我們的方法：官方框負責「在哪裡」，自建排序負責「是不是熱點」</h2>
+        <p class="lede">
+          下圖是最終提交檔 <code>sub_a8w75</code> 的完整運作流程。帶有「自建／修改」標記的區塊是我們介入改良的關鍵步驟，其餘沿用官方 Baseline。
+        </p>
+
+        <div class="flow" role="region" aria-label="系統架構流程圖">
+          <div class="flow-row">
+            <div class="flow-lane-title">EO 影像<br><span>1920×1080</span></div>
+            <div class="flow-step">
+              <span class="badge badge-base">官方沿用</span>
+              官方 PRB-FPN 偵測器，改以 1920 原解析度推論
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step is-custom">
+              <span class="badge badge-custom">自建／修改</span>
+              crack 81 框（11/26 起固定）＋ 幾何策略 B（框與可見區域取交集）
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step is-custom">
+              <span class="badge badge-custom">自建／修改</span>
+              crack 成因句：依同編號 IR 是否有熱點套用規則句
+            </div>
+          </div>
+
+          <div class="flow-row">
+            <div class="flow-lane-title">IR 偽彩<br><span>200 張</span></div>
+            <div class="flow-step">
+              <span class="badge badge-base">官方沿用</span>
+              以 BT.601 公式轉灰階，由官方偵測器框出所有模組
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step is-custom">
+              <span class="badge badge-custom">自建／修改</span>
+              裁切模組 → clean3 CNN（ConvNeXt-Tiny）＋ abs 溫差，以排名 0.75:0.25 融合
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step is-custom">
+              <span class="badge badge-custom">自建／修改</span>
+              取排名前 K＝800 標為 hotspot；成因句統一為 G02 最常見句
+            </div>
+          </div>
+
+          <div class="flow-row">
+            <div class="flow-lane-title">IR 灰階<br><span>496 張</span></div>
+            <div class="flow-step">
+              <span class="badge badge-base">官方沿用</span>
+              官方偵測器抓出 hotspot 184 框
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step">
+              <span class="badge badge-base">官方沿用</span>
+              完整保留官方 184 框與原成因句（守住 F1_TEXT 配對所需）
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="flow-step is-custom">
+              <span class="badge badge-custom">自建／修改</span>
+              panel／hotspot 套用幾何修正
+            </div>
+          </div>
+
+          <div class="flow-row flow-merge">
+            <div class="flow-lane-title">合併輸出</div>
+            <div class="flow-step is-custom flow-span">
+              <span class="badge badge-custom">最終驗證</span>
+              合併三條路徑 → 通過官方格式檢查（<code>--check</code>）→ 記錄 SHA256 雜湊值（<code>528b2264</code>）→ 上傳 Public 驗證
+            </div>
+          </div>
+        </div>
+
+        <p class="note">
+          局部最佳驗證（已確認）：在 Public 上針對兩個關鍵參數做單變量測試，CNN 權重 0.1／0.5／0.75／1.0 對應的 hotspot 分數為 0.422／0.462／0.483／0.461；偽彩框數 K＝650／800／1050 兩側皆退步，顯示 0.75:0.25 與 K＝800 在兩個方向上都是局部最佳點。
+        </p>
+      </div>
+    </section>
+
+    <!-- 4. 演進歷程 -->
+    <section class="band" id="evolution">
+      <div class="wrap">
+        <h2>演進歷程：30 次有紀錄上傳的完整軌跡</h2>
+        <p class="lede">
+          以下兩張互動圖表直接讀取原始紀錄檔的數據（共 30 次有紀錄上傳，其中 11 次成為新基準）。除了顏色，所有進步與退步都標有明確的 <code>+</code>／<code>−</code> 符號，且每張圖旁都附有可展開的完整文字資料表。
+        </p>
+
+        <!-- 圖一：泳道圖 -->
+        <section class="viz-block" aria-labelledby="lanes-title">
+          <h3 id="lanes-title">圖一：各版本分數變化與框重疊度（泳道圖）</h3>
+          <p class="viz-desc">
+            每一欄是一次上傳，每一條橫向泳道代表一個評分指標。上半部長條顯示分數相對於比較對象的增減（<code>+</code> 向上為進步、<code>−</code> 向下為退步，斜線代表「無紀錄」）；底部的灰條代表「框重疊度」（越滿表示框的位置越沒動）。可用滑鼠移入或鍵盤 Tab 聚焦各欄查看詳細數值。
+          </p>
+          <div class="ctl" role="group" aria-label="泳道圖比較對象切換">
+            <button type="button" id="bP" aria-pressed="true">與母版比（它實際改自哪一版）</button>
+            <button type="button" id="bQ" aria-pressed="false">與上一次上傳比</button>
+          </div>
+
+          <div class="fig" id="lanes">
+            <svg id="sv" role="img" aria-label="30 次上傳各類別分數變化與框重疊度泳道圖，完整數據請展開下方版本總表查看"></svg>
+          </div>
+          <div class="legend" aria-label="圖例">
+            <span><i class="swatch sw-up"></i>分數進步（+）</span>
+            <span><i class="swatch sw-dn"></i>分數退步（−）</span>
+            <span><i class="swatch sw-ov"></i>框重疊度（0～1）</span>
+            <span><i class="swatch sw-na"></i>無紀錄</span>
+          </div>
+          <p class="note">
+            讀圖提示：「hotspot 灰條很短＋向上綠色長條」代表大幅換框而且換對了（例如 V11 z3.73、V18 融合K450）；「灰條全滿＋總分上升」代表框沒動、只改了成因句（例如 V09 crack句、V14 G02句）。TEXT 掉到 0 的版本都是因為刪掉了某一類成因的全部配對。
+          </p>
+
+          <details class="data-drawer">
+            <summary>展開／收合：30 次有紀錄上傳完整資料表（對應圖一）</summary>
+            <div class="scroll">
+              <table class="stack" id="tb">
+                <thead>
+                  <tr>
+                    <th>版本</th>
+                    <th>日期</th>
+                    <th>母版</th>
+                    <th class="n">總分（與母版差）</th>
+                    <th class="n">panel</th>
+                    <th class="n">crack</th>
+                    <th class="n">hotspot</th>
+                    <th class="n">TEXT</th>
+                    <th class="n">hotspot 框數</th>
+                    <th class="n">hotspot 新增／移除</th>
+                    <th>判定</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="note">
+              無紀錄補充：11/27 曾有一檔因檔名太長被平台拒收（非內容問題），之後改用短檔名；11/28～11/30 間可能有其他上傳但無分數紀錄，#17 對應哪一檔亦無紀錄。
+            </p>
+          </details>
+        </section>
+
+        <!-- 圖二：重疊矩陣 -->
+        <section class="viz-block" aria-labelledby="mat-title">
+          <h3 id="mat-title">圖二：版本兩兩比較——框重疊矩陣（Jaccard）</h3>
+          <p class="viz-desc">
+            每一格代表兩個版本之間的框重疊度（Jaccard 係數：兩版共有的框 ÷ 兩版框的聯集，1 代表完全相同、0 代表完全不同）。因為 panel 框每一版與 Baseline 的重疊度都在 0.97 以上，這裡只比較變動劇烈的 <strong>HOTSPOT</strong> 與 <strong>CRACK</strong>。
+          </p>
+          <div class="ctl" role="group" aria-label="重疊矩陣類別切換">
+            <button type="button" id="mH" aria-pressed="true">HOTSPOT</button>
+            <button type="button" id="mC" aria-pressed="false">CRACK</button>
+          </div>
+
+          <div class="fig" id="mat">
+            <svg id="sm" role="img" aria-label="30 個版本兩兩框重疊度矩陣圖，完整數值請展開下方重疊度摘要表查看"></svg>
+          </div>
+          <p class="note">
+            看點：從 Baseline 到最終檔 <code>sub_a8w75</code>，hotspot 重疊度只剩約 0.24（精確值 0.236），代表最終的熱點幾乎是重新找出来的；crack 則從 11/26 起固定在同一組 81 框（僅 EO-TTA 與 atk 兩次嘗試改動，皆退步）。
+          </p>
+
+          <details class="data-drawer">
+            <summary>展開／收合：各版本對 Baseline、母版與最終檔的重疊度資料表（對應圖二）</summary>
+            <div class="scroll">
+              <table class="stack" id="tbMat">
+                <thead>
+                  <tr>
+                    <th>版本</th>
+                    <th class="n">目前類別框數</th>
+                    <th class="n">與 Baseline 重疊</th>
+                    <th class="n">與母版重疊</th>
+                    <th class="n">與最終檔 V-a8w75 重疊</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+
+        <!-- 八個階段白話摘要 -->
+        <section class="stages" aria-labelledby="stages-title">
+          <h3 id="stages-title">演進故事：八個階段發生了什麼？</h3>
+          <ol class="stage-list">
+            <li><strong>階段 1（11/22–11/23）先跑通起點、摸清資料：</strong>跑出官方 Baseline <strong>0.6377925</strong>。資料盤點發現訓練集有 12 個案場（G01–G12），但熱點只出現在 G01–G04、破裂只在 G01/G04/G07，且熱點成因與同編號彩色照片有無破裂高度對應。</li>
+            <li><strong>階段 2（11/23–11/24）幾何修邊與門檻微調：</strong>發現官方模型在看過的訓練圖上幾乎零錯誤（hotspot TP 97%），測試卻只有約 0.21，證明瓶頸在「跨新案場泛化」。將 52 個 crack 框與可見區域取交集（幾何策略 B）讓總分升至 0.6463；調降 hotspot 門檻（0.25 → 0.15 → 0.10）讓總分升到 0.6554，進步主要來自 TEXT 配對變多。</li>
+            <li><strong>階段 3（11/24–11/25）特徵探索：</strong>把每塊模組整理成表格，發現 <code>z_peak_contrast</code>（模組最熱點比同圖其他模組高幾個標準差）在 4 個案場的區分能力（AUC）都有 0.96–0.997，成為後續排序的基石；但也發現固定門檻跨案場會失效。</li>
+            <li><strong>階段 4（11/25–11/26）兩大突破、首度破 0.7：</strong>不動框只把 22 句 crack 成因改成訓練集最常見句，TEXT 從 0.911 升到 0.970；接著用 1920 原解析度重跑 EO，新增 29 個 crack，讓 crack 從 0.537 跳到 <strong>0.737</strong>、TEXT 達 <strong>1.0</strong>，總分躍升 +0.0557。同時開始用 <code>z ≥ 3.73</code> 自己重判偽彩熱點。</li>
+            <li><strong>階段 5（11/27–11/29）CNN 融合與幾何修正，衝上 0.78：</strong>將偽彩熱點成因統一為 G02 最常見句守住 TEXT＝1.0；刪除灰階 184 框的實驗讓 TEXT 直接歸零，證實這 184 框不可刪。引入 ConvNeXt-Tiny 模組分類器（CNN）與 z 做排名融合，加上偽彩框數提高至 K＝450 與幾何修正，#18 來到 <strong>0.77971</strong>。</li>
+            <li><strong>階段 6（11/29–12/01）清掉疑似漏標與三種子平均：</strong>訓練時將有熱點案場中 <code>z ≥ 3</code> 但沒被標的模組從負例移除（clean 配方），用 3 個隨機種子平均（clean3），並將偽彩框數推至 K＝800，<code>sub_probe_k800</code> 來到 <strong>0.7862086</strong>。</li>
+            <li><strong>階段 7（12/02）少做標準化反而上分：</strong>實驗發現越依賴「同圖標準化」分數越差，於是反其道而行，把排序中的 z 換成模組內 P99−P50 的絕對灰階差（abs，概念接近國際標準 IEC 的溫差 ΔT），<code>sub_a800</code> 升至 <strong>0.7896468</strong>，hotspot 達 0.46234（+0.0151）。</li>
+            <li><strong>階段 8（12/03–12/04）沿 Public 梯度找到頂點並封關：</strong>留出驗證誤判「CNN 權重越低越好」，實測 w＝0.1 退步（hotspot −0.0404）、K＝1050 也退步（−0.0241）；反方向提高 CNN 權重到 <strong>0.75:0.25</strong>，<code>sub_a8w75</code> 創下最終最佳 <strong>0.7945288</strong>（hotspot <strong>0.48300</strong>，+0.0207）。12/04 再測 w＝1.0（0.7893）與 K＝650（0.7917）皆退步，確認局部頂點後，重傳已驗證最佳檔 <code>sub_a8w75</code> 封關。</li>
+          </ol>
+        </section>
+      </div>
+    </section>
+
+    <!-- 5. 試過但失敗的方向 -->
+    <section class="band tint" id="dead-ends">
+      <div class="wrap">
+        <h2>試過但失敗的方向（淘汰清單）</h2>
+        <p class="lede">
+          做實驗不可能次次都進步。以下列出所有已透過驗證或 Public 測試證實無效、最終淘汰的 25 個方向與關鍵證據。
+        </p>
+        <div class="scroll">
+          <table class="stack">
+            <thead>
+              <tr>
+                <th>嘗試方向</th>
+                <th>對應實驗</th>
+                <th>關鍵證據（為何淘汰）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>刪低信心 hotspot</td><td>EXP-005</td><td>hotspot −0.0145</td></tr>
+              <tr><td>刪偽彩圖 hotspot</td><td>EXP-008</td><td>hotspot −0.186、TEXT 歸 0</td></tr>
+              <tr><td>補漏框（Stage 1 召回）</td><td>EXP-012</td><td>測試只補 26 框；官方偵測器已抓出 27,885 個 IR 模組、0 張空圖</td></tr>
+              <tr><td>影像層級熱點閘門</td><td>EXP-013C</td><td>G04 召回僅 0.16–0.25、無熱點案場誤報達 39–100%</td></tr>
+              <tr><td>重訓官方偵測器（control／aug_C）</td><td>EXP-014</td><td>Public 0.6275、0.6472，皆退步</td></tr>
+              <tr><td>色盤還原</td><td>EXP-015A</td><td>擬合曲線有 71 段亮度反轉；BT.601 與色盤只差單調曲線</td></tr>
+              <tr><td>EO TTA（測試時資料增強）補 crack</td><td>EXP-020</td><td>crack −0.006</td></tr>
+              <tr><td>刪灰階官方 184 框</td><td>EXP-023、sub_c2hx</td><td>TEXT 歸零</td></tr>
+              <tr><td>DINOv2 凍結特徵</td><td>EXP-024、030、038</td><td>F1 僅 0.33；融合分數由 0.859 降到 ≤0.73</td></tr>
+              <tr><td>熱殘差複製貼上合成</td><td>EXP-038</td><td>G02 +0.048，但 G04 −0.142（兩折矛盾）</td></tr>
+              <tr><td>每圖固定 1 塊熱點</td><td>EXP-041</td><td>總分跌至 0.73166</td></tr>
+              <tr><td>crack 補 32 框</td><td>EXP-045 atk</td><td>crack 從 0.737 暴跌至 0.548</td></tr>
+              <tr><td>目視判斷</td><td>EXP-040</td><td>肉眼判斷「明顯破裂」的 32 框幾乎全錯</td></tr>
+              <tr><td>全圖分割／全圖偵測</td><td>EXP-047、048</td><td>G02 F1 僅 0.005；ConvNeXt 過擬合 0.248/0.107</td></tr>
+              <tr><td>測試尺度／偽彩增強</td><td>EXP-050</td><td>增強訓練反而讓 G04 降到 0.449（有害）</td></tr>
+              <tr><td>外部資料 Raptor Maps</td><td>EXP-051</td><td>融合 AP −0.05／−0.08，G02 −0.11</td></tr>
+              <tr><td>灰階 z≥3 補框</td><td>sub_k800gz</td><td>hotspot −0.0015；反推有效命中率約 21%</td></tr>
+              <tr><td>top-hat 局部亮點特徵</td><td>EXP-052</td><td>每個訓練案場表現都比 z 差</td></tr>
+              <tr><td>圖內標準化排序</td><td>EXP-053 sub_n800</td><td>hotspot −0.0082</td></tr>
+              <tr><td>CNN 權重降到 0.1（偏重 abs）</td><td>EXP-055 sub_a8w1</td><td>hotspot −0.0404</td></tr>
+              <tr><td>偽彩 K 增到 1050</td><td>EXP-057 sub_a8k1050</td><td>hotspot −0.0241</td></tr>
+              <tr><td>去亮度增強重訓 clean3</td><td>EXP-056</td><td>兩個變體都有一折 AP 低於 base 0.03 以上，未上傳</td></tr>
+              <tr><td>VLM 重排＋SAM 幾何</td><td>EXP-057</td><td>VLM 單獨 AUC 僅 0.599；原約定「三類都不退步」未過，未上傳</td></tr>
+              <tr><td>CNN 權重 1.0（拿掉 abs）</td><td>sub_w75c</td><td>hotspot −0.0217</td></tr>
+              <tr><td>偽彩 K 減到 650</td><td>sub_w75k650</td><td>hotspot −0.0125</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 學到的事 -->
+    <section class="band" id="lessons">
+      <div class="wrap">
+        <h2>學到的事：模擬考不見得準，看懂限制才能少踩雷</h2>
+
+        <h3>一、本機驗證與 Public 榜的落差</h3>
+        <p class="lede">
+          「留出驗證（Leave-one-group-out，LOGO）」就像把某一個太陽能電廠藏起來當模擬考題，不給模型看、只拿來考它。我們把歷次模擬考（留出驗證）與真正上場（Public）的結果並排比較，發現兩邊方向一致的比例只有一半——留出驗證適合篩掉明顯的壞點子，卻無法保證上場一定上分。
+        </p>
+
+        <div class="scroll">
+          <table class="stack">
+            <thead>
+              <tr>
+                <th>實驗</th>
+                <th>本機／留出驗證結果</th>
+                <th>Public 實測結果</th>
+                <th>是否一致</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>EXP-007A 官方偵測器</td><td>訓練圖 hotspot F1 0.834（看過的案場）</td><td>hotspot 0.208</td><td class="down">− 不一致（新案場泛化差）</td></tr>
+              <tr><td>EXP-014 重訓偵測器</td><td>驗證 mAP50 ≈0.995，各組幾乎相同</td><td>0.6275、0.6472（退步）</td><td class="down">− 驗證集飽和，無鑑別力</td></tr>
+              <tr><td>EXP-021 CNN＋z 融合</td><td>G02 留出 F1 0.774 → 0.860</td><td>hotspot 0.25457 → 0.29057</td><td class="up">+ 一致</td></tr>
+              <tr><td>EXP-045 clean3、K 450→800</td><td>留出 F1 約 0.95–0.98（EXP-050 重測）</td><td>hotspot 0.41913 → 0.44723</td><td class="up">+ 方向一致，但絕對值差很大</td></tr>
+              <tr><td>EXP-053 圖內標準化</td><td>G02＋G04 合併 F1@nGT 0.611 → 0.909</td><td>hotspot −0.0082</td><td class="down">− 不一致</td></tr>
+              <tr><td>EXP-054 abs 取代 z</td><td>合併 F1@nGT 0.611 → 0.687</td><td>hotspot +0.0151</td><td class="up">+ 一致</td></tr>
+              <tr><td>EXP-055 CNN 權重 0.1</td><td>合併 F1@nGT 0.837（各權重最高）</td><td>hotspot −0.0404</td><td class="down">− 不一致</td></tr>
+              <tr><td>sub_a8w75 CNN 權重 0.75</td><td>驗證集預測 w 越低越好</td><td>hotspot +0.0207（新最佳）</td><td class="down">− 不一致（Public 方向相反）</td></tr>
+              <tr><td>EXP-038 熱殘差合成</td><td>G02 +0.048、G04 −0.142</td><td>未上傳</td><td>兩折矛盾即淘汰</td></tr>
+              <tr><td>EXP-051 外部資料</td><td>融合 AP −0.05／−0.08</td><td>未上傳</td><td>未過事先門檻</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="callout">
+          <strong>【推測】落差背後的原因：</strong>訓練資料中有熱點標註的案場只有 4 個（G01–G04），其中只有 G02、G04 的熱點數量足以做留出驗證；測試偽彩圖的拍攝距離與模組型態也和訓練集不同（EXP-015A）；真正的困難點在於「哪些發熱模組會被標成 hotspot」的標註慣例（EXP-051），而不是辨識它有沒有發熱本身。
+        </p>
+
+        <h3>二、這套做法的限制與風險</h3>
+        <div class="card-grid cols-2">
+          <article class="card">
+            <h4>評估面的風險</h4>
+            <ul>
+              <li><strong>Public 過度擬合風險：</strong>30 次上傳都在同一個公開測試子集上做決策，最終私榜（Private）的熱點分布可能不同。（推測：最後幾次的差距 ±0.002～0.02 與 Public／Private 子集差異可能同量級；選擇兩個方向都驗證過是局部最佳的設定，可降低只對 Public 過度擬合的風險，但不能排除。）</li>
+              <li><strong>小幅差距可能是雜訊：</strong>後期進步多落在 +0.003～+0.015；單一隨機種子的結果已證實不穩定（EXP-053 三個種子結果互相矛盾）。</li>
+              <li><strong>測試熱點總數未知：</strong>所有反推「有效命中率」的估計都依賴熱點總數 G 的假設（600–1500），僅能當參考。</li>
+              <li><strong>官方權重可能看過訓練影像：</strong>在訓練集上用官方框算出的分數容易偏樂觀。</li>
+            </ul>
+          </article>
+          <article class="card">
+            <h4>資料與流程面的限制</h4>
+            <ul>
+              <li><strong>正樣本過度集中：</strong>hotspot 只在 G01–G04、crack 只在 G01／G04／G07，做留出驗證時可供訓練的正樣本很少。</li>
+              <li><strong>TEXT 規則的束縛：</strong>灰階官方 184 框與原成因句必須保留，大幅限制了灰階子集的修改空間。</li>
+              <li><strong>紀錄缺漏（無紀錄）：</strong>11/28–12/01 間部分上傳的分數與檔名查不到，部分結論僅能依交接文件整理。</li>
+              <li><strong>流程整合度（已部分解決）：</strong>#18 之後的步驟已整合為單一重現腳本；#18 之前（偵測、EO 1920、成因句）仍由多個實驗階段串接，各自保留輸出檔與 SHA 雜湊值紀錄。</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. 可重現性與授權 -->
+    <section class="band tint" id="repro">
+      <div class="wrap">
+        <h2>可重現性與授權聲明</h2>
+        <div class="card-grid cols-2">
+          <article class="card">
+            <h3>最終檔 sub_a8w75 的產生鏈</h3>
+            <ol>
+              <li>官方 Baseline 偵測結果（<code>outputs_baseline_cpu</code>）＋ EO 1920 crack（EXP-017）＋ 成因句規則（EXP-016、022）→ #14 <code>sub_e22t30.json</code></li>
+              <li>偽彩融合 K＝450 ＋ 幾何修正（<code>EXP-026_fusion_k314\make_fus.py 450 geonc</code>，幾何來自 EXP-025）→ #18 <code>sub_e26f450n.json</code>（5261fc0a，12/03 重跑逐位元相同）</li>
+              <li>clean3 三種子（ConvNeXt-Tiny，種子 2026、1、2）：<code>FINAL_1203\final_clean3.ipynb</code> 在 Kaggle 重訓並存 .pt，分數與原 EXP-044／045 差異為 0</li>
+              <li><code>FINAL_1203\reproduce.py</code>（CPU，約 3–5 分）：從原始影像重算 abs → 0.75·rank(clean3)＋0.25·rank(abs) 取前 800 → 以 #18 為底原地改標 → 官方 <code>--check</code> → <code>sub_a8w75</code>（528b2264）</li>
+            </ol>
+            <p class="note">
+              驗證：reproduce.py 的輸出與上傳檔逐位元相同；同一支腳本換參數也能重產 12/04 的兩個探針檔。環境：本機 Windows、Python 3.12、PyTorch CPU；Kaggle Tesla T4×2。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>使用的外部資源與授權</h3>
+            <ul>
+              <li>官方 Baseline 程式與權重（PRB-FPN 偵測器、Qwen2.5-0.5B-Instruct 微調權重）：主辦單位提供。</li>
+              <li>PRB-FPN（YOLOv7 with PRBNet）：GPL-3.0（依官方附帶的 <code>prb\LICENSE.md</code>）。</li>
+              <li>Qwen2.5-0.5B-Instruct 基底模型：Apache 2.0。</li>
+              <li>torchvision 與 ConvNeXt-Tiny ImageNet 預訓練權重：BSD-3-Clause。</li>
+              <li>PyTorch、OpenCV、NumPy、scikit-learn、LightGBM：BSD／Apache／MIT 類開源授權。</li>
+              <li>僅用於已淘汰實驗：ultralytics YOLO11（AGPL-3.0，EXP-027）、Raptor Maps InfraredSolarModules（MIT，EXP-051）、DINOv2（Apache 2.0）。</li>
+              <li>未使用人工標註、未修改測試資料、未使用測試集偽標籤。</li>
+            </ul>
+          </article>
+        </div>
+
+        <article class="card" style="margin-top:22px">
+          <h3>資料來源與計算方法（已確認／無紀錄說明）</h3>
+          <ul>
+            <li><strong>已確認：</strong>所有 Public 分數抄自 <code>SUBMISSION_LOG\public_log.md</code>、<code>public_log_additions_2026-11-27.md</code>、<code>public_log_additions_2026-12-02.md</code> 與 <code>EXP-049_day2\HANDOFF_2026-12-02.md</code> 第 4 節；12/03–12/04 的五次分數抄自 <code>EXP-057_vlm_sam\README.md</code> 與 <code>FINAL_1203\README.md</code>（平台結果紀錄）；框數、重疊度直接讀提交檔計算。12/03 第 2 傳上傳時未標檔名，依分數推斷為 sub_a8k1050。</li>
+            <li><strong>重疊度定義：</strong>同一張影像、同一類別，兩版的框（外接矩形）IoU ≥ 0.5 視為同一框（一對一配對）；重疊度＝配對數 ÷（A 框數＋B 框數－配對數）。這個指標只看框位置，不看 reason 文字。</li>
+            <li><strong>母版：</strong>依各 EXP 的 README 與產檔腳本判定（例如 sub_a800、sub_n800、sub_k800gz 都改自 sub_probe_k800；sub_a8w1、sub_a8k1050、sub_a8w75 改自 sub_a800；sub_w75c、sub_w75k650 改自 sub_a8w75）。#18 經檢查含幾何修正（24,196 個 panel 框不是 4 點矩形）。</li>
+            <li><strong>無紀錄：</strong>#16 sub_e22fus 只有 hotspot 0.29057；#18、sub_t1a、sub_e32g184、sub_c2hx、sub_atk 只有總分與 hotspot（atk 另有 crack）；這些缺的欄位在圖上以斜線表示。sub_probe_k800 的五欄是 12/02 對話中依公式驗算（0.89995／0.73655／0.44723、TEXT 1.0），與總分 0.7862086 吻合。</li>
+            <li><strong>報告與評分工具可重現：</strong>本機評分器 <code>EXP-006B\tiou.py</code> 依官方公式實作並通過 8 個單元測試；<code>experiments\REPORT_evolution\overlap.py</code> 產生 <code>overlap.csv</code>、<code>matrix_hotspot.csv</code>、<code>matrix_crack.csv</code>。</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <!-- 8. 名詞解釋與參考文獻 -->
+    <section class="band" id="glossary">
+      <div class="wrap">
+        <h2>名詞解釋與參考文獻</h2>
+
+        <h3>名詞解釋</h3>
+        <div class="card-grid cols-2">
+          <article class="card">
+            <h4>題目與評分</h4>
+            <dl>
+              <dt>EO／IR</dt><dd>EO＝一般彩色照片（1920×1080），用來找 crack（破裂）；IR＝紅外線熱影像（640×512），用來找 hotspot（熱點）。同一編號的 EO 與 IR 拍同一處。</dd>
+              <dt>panel／crack／hotspot</dt><dd>三種框的標籤：正常模組、破裂模組、發熱模組。每塊模組只標一種。</dd>
+              <dt>偽彩圖／灰階圖</dt><dd>測試 IR 有 200 張是彩色調色盤（偽彩）、496 張是灰階；訓練 IR 全是灰階。這個差異是 hotspot 難做的主因之一。</dd>
+              <dt>TIoU、F1</dt><dd>TIoU 衡量框與正確答案的重疊（交集／聯集，再扣掉蓋到別人的部分）。F1＝精確率與召回率的調和平均：框太多會降精確、太少會降召回。</dd>
+              <dt>F1_TEXT、reason</dt><dd>每個 crack／hotspot 框要附一句「成因」。評分把句子分成成因類別；只要某一類完全沒配對成功，TEXT 直接變 0（佔總分 30%）。</dd>
+              <dt>總分公式</dt><dd>總分＝0.3×F1_TEXT＋0.7×（panel＋crack＋hotspot）÷3。</dd>
+              <dt>Public／Private</dt><dd>Public＝每天 3 次上傳可看到的分數；Private＝最後成績，以 12/04 23:59 前最後一次有效提交為準。</dd>
+            </dl>
+          </article>
+
+          <article class="card">
+            <h4>模型</h4>
+            <dl>
+              <dt>官方偵測器（best.pt）</dt><dd>主辦單位給的 PRB-FPN 物件偵測模型（YOLOv7 架構，約 6,100 萬參數、1280 解析度），負責把每塊模組框出來並給初步類別。我們幾乎所有版本都保留它的框，只改標籤。</dd>
+              <dt>Qwen reason 模型</dt><dd>官方附的 Qwen2.5-0.5B-Instruct，以訓練集標註微調（SFT）過的小型語言模型，根據框產生成因句。後來多數句子改用「訓練集同情境最常見句」的規則取代。</dd>
+              <dt>ConvNeXt-Tiny CNN（clean3）</dt><dd>一種影像分類神經網路（ImageNet 預訓練）。我們把每塊 IR 模組（含 2.5 倍鄰域）裁下來，讓它判斷是不是熱點。「clean」＝訓練時把有熱點案場中 z≥3 但沒被標的模組拿掉不當負例；「3」＝3 個隨機種子平均。</dd>
+              <dt>傳統機器學習</dt><dd>邏輯迴歸、隨機森林、ExtraTrees、HistGB、LightGBM：吃表格特徵的分類器（EXP-011）。</dd>
+              <dt>試過但淘汰的模型</dt><dd>DINOv2（自監督視覺模型）、ResNet50-FPN、DeepLabV3（全圖分割）、YOLO11m-OBB（可轉角度的框）。</dd>
+            </dl>
+          </article>
+
+          <article class="card">
+            <h4>特徵與演算法</h4>
+            <dl>
+              <dt>z_peak_contrast（z）</dt><dd>模組「最熱點減中位數」，再跟同一張圖其他模組比（標準化），單位是「比同圖平均高幾個標準差」。</dd>
+              <dt>abs</dt><dd>模組內 P99 減 P50 的灰階差，不跟同圖比（絕對值）。最終版用它取代 z。</dd>
+              <dt>排名融合</dt><dd>把 CNN 分數與 z（或 abs）各自排名次，再加權平均，取前 K 名當 hotspot。好處是兩者尺度不同也能合併。最終權重 CNN:abs＝0.75:0.25。</dd>
+              <dt>K</dt><dd>偽彩圖上要標幾塊 hotspot。450 → 550 → 800 一路上分；650 與 1050 都退步，800 為最終值。</dd>
+              <dt>幾何策略 B</dt><dd>把矩形框和影像的可見（非黑色）區域取交集，讓框更貼合模組。</dd>
+              <dt>BT.601、INFERNO</dt><dd>BT.601＝彩色轉灰階的標準公式；INFERNO＝一種熱影像調色盤，用來模擬偽彩圖。</dd>
+              <dt>LOGO／留出</dt><dd>Leave-one-group-out：每次拿一個案場完全不參與訓練，只拿來測，模擬「新案場」。AUC、AP、F1@nGT 都是留出時的成績指標。</dd>
+              <dt>TTA</dt><dd>測試時把圖翻轉／縮放多推論幾次再合併。</dd>
+            </dl>
+          </article>
+
+          <article class="card">
+            <h4>環境與工具</h4>
+            <dl>
+              <dt>本機</dt><dd>Windows、無 NVIDIA GPU；Python 3.12 虛擬環境、PyTorch（CPU）、OpenCV、NumPy、scikit-learn。</dd>
+              <dt>Kaggle</dt><dd>免費雲端 GPU（Tesla T4×2）。所有重訓在 Kaggle Notebook 上跑，程式以壓縮字串內嵌，第 2 格先冒煙測試。</dd>
+              <dt>官方檢查工具</dt><dd>上傳前透過官方格式檢查工具確認格式；並依官方公式實作本機評分器（通過 8 個單元測試）。</dd>
+              <dt>外部資料</dt><dd>Raptor Maps InfraredSolarModules（MIT 授權，20,000 張 24×40 IR 模組裁切），EXP-051 使用後淘汰。</dd>
+              <dt>授權</dt><dd>PRB-FPN GPL-3.0；torchvision BSD-3；ultralytics AGPL-3.0。</dd>
+            </dl>
+          </article>
+        </div>
+
+        <h3 style="margin-top:36px">參考文獻</h3>
+        <ol class="refs-list">
+          <li>Chen, P.-Y., Chang, M.-C., Hsieh, J.-W., &amp; Chen, Y.-S. (2021). Parallel Residual Bi-Fusion Feature Pyramid Network for Accurate Single-Shot Object Detection. <i>IEEE Transactions on Image Processing</i>.</li>
+          <li>Wang, C.-Y., Bochkovskiy, A., &amp; Liao, H.-Y. M. (2023). YOLOv7: Trainable bag-of-freebies sets new state-of-the-art for real-time object detectors. <i>CVPR</i>.</li>
+          <li>Liu, Z., Mao, H., Wu, C.-Y., Feichtenhofer, C., Darrell, T., &amp; Xie, S. (2022). A ConvNet for the 2020s. <i>CVPR</i>.</li>
+          <li>Qwen Team (2024). Qwen2.5 Technical Report. arXiv:2412.15115.</li>
+          <li>Oquab, M., et al. (2023). DINOv2: Learning Robust Visual Features without Supervision. arXiv:2304.07193.</li>
+          <li>Chen, L.-C., Papandreou, G., Schroff, F., &amp; Adam, H. (2017). Rethinking Atrous Convolution for Semantic Image Segmentation. arXiv:1706.05587.</li>
+          <li>Lin, T.-Y., et al. (2017). Feature Pyramid Networks for Object Detection. <i>CVPR</i>.</li>
+          <li>Ke, G., et al. (2017). LightGBM: A Highly Efficient Gradient Boosting Decision Tree. <i>NeurIPS</i>.</li>
+          <li>IEC TS 62446-3:2017. Photovoltaic (PV) systems – Requirements for testing, documentation and maintenance – Part 3: Outdoor infrared thermography of photovoltaic modules and plants.</li>
+          <li>ITU-R Recommendation BT.601: Studio encoding parameters of digital television for standard 4:3 and wide-screen 16:9 aspect ratios.</li>
+          <li>Raptor Maps (2020). InfraredSolarModules dataset. GitHub: RaptorMaps/InfraredSolarModules (MIT License).</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>AI CUP 2026 太陽能板瑕疵檢測公開演進報告｜純靜態網頁，無追蹤碼、無外部相依，離線可開啟。所有數據皆取自專案紀錄，不含競賽原始影像、標註資料與模型權重。</p>
+    </div>
+  </footer>
+
+  <div id="tip" role="tooltip" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
